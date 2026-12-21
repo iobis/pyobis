@@ -19,6 +19,32 @@ from ..obisutils import (
     obis_GET,
 )
 
+# Additional query parameters for GET /occurrence without named search() arguments.
+# Source: https://api.obis.org/obis_v3.yml
+_EXTRA_SEARCH_PARAMS = {
+    "absence",
+    "after",
+    "areaid",
+    "dna",
+    "dropped",
+    "event",
+    "exclude",
+    "exclude_tags",
+    "extensions",
+    "hab",
+    "instituteid",
+    "measurementtype",
+    "measurementtypeid",
+    "measurementunit",
+    "measurementunitid",
+    "measurementvalue",
+    "measurementvalueid",
+    "qcfields",
+    "redlist",
+    "tags",
+    "wrims",
+}
+
 
 class OccResponse:
     """
@@ -300,6 +326,9 @@ def search(
     :param hasextensions: [String] Extensions that need to be present
         (e.g. MeasurementOrFact, DNADerivedData).
     :param cache: [bool, optional] Whether to use caching. Defaults to True.
+    :param kwargs: Additional query parameters documented for GET /occurrence, such as
+        areaid or after. Use size, not limit, to bound the number of records.
+    :raises TypeError: If an unknown query parameter is supplied.
     :return: OccResponse which can be turned into a pandas dataframe of taxon occurrences using .execute().
 
     Usage::
@@ -310,10 +339,8 @@ def search(
         # Many names
         df = occurrences.search(scientificname = ['Mola', 'Abra', 'Lanice', 'Pectinaria']).execute()
 
-        # Use paging parameters (limit and start) to page.
-        # Note the different results for the two queries below.
-        df = occ.search(scientificname = 'Mola mola', offset=0, size=10)
-        df = occ.search(scientificname = 'Mola mola', offset=10, size=10)
+        # Limit the number of records returned with size.
+        df = occurrences.search(scientificname='Mola mola', size=10).execute()
 
         # Search on a bounding box
         ## in well known text format
@@ -326,12 +353,7 @@ def search(
 
         res = taxa.search(scientificname='Mola mola').execute()['results'][0]
         df = occurrences.search(
-            obisid=res['taxonID'],
-            geometry='POLYGON((30.1 10.1, 10 20, 20 40, 40 40, 30.1 10.1))',
-            size=20
-        ).execute()
-        df = occurrences.search(
-            aphiaid=res['worms_id'],
+            taxonid=res['taxonID'],
             geometry='POLYGON((30.1 10.1, 10 20, 20 40, 40 40, 30.1 10.1))',
             size=20
         ).execute()
@@ -341,6 +363,15 @@ def search(
             scientificname="Abra", mof=True, hasextensions="MeasurementOrFact", size=100
             ).execute()
     """  # noqa: E501
+    for key in kwargs:
+        if key not in _EXTRA_SEARCH_PARAMS:
+            hint = (
+                " Use 'size' to limit the number of records." if key == "limit" else ""
+            )
+            raise TypeError(
+                f"search() got an unexpected keyword argument {key!r}.{hint}"
+            )
+
     url = obis_baseurl + "occurrence"
     scientificname = handle_arrstr(scientificname)
     taxonid = handle_arrint(taxonid)

@@ -6,6 +6,48 @@ import requests
 from pyobis import occurrences
 
 
+@pytest.mark.parametrize(
+    ("options", "error"),
+    [
+        ({"taxonid": 42, "limit": 10}, "unexpected keyword argument 'limit'.*'size'"),
+        (
+            {"scientificname": "Example species", "size": 3, "limit": 10},
+            "unexpected keyword argument 'limit'.*'size'",
+        ),
+        ({"areaid": 17, "szie": 10}, "unexpected keyword argument 'szie'"),
+    ],
+)
+def test_search_rejects_unknown_keyword_before_request(monkeypatch, options, error):
+    """An invalid filter must not trigger a lookup or an unbounded download."""
+
+    def unexpected_request(*args, **kwargs):
+        pytest.fail("search sent a request before validating its keywords")
+
+    monkeypatch.setattr(occurrences, "obis_GET", unexpected_request)
+    monkeypatch.setattr(occurrences, "lookup_taxon", unexpected_request)
+    with pytest.raises(TypeError, match=error):
+        occurrences.search(**options)
+
+
+def test_search_accepts_additional_occurrence_filters(monkeypatch):
+    """Valid API filters must reach both the estimate and the bounded data request."""
+    calls = []
+
+    def fake_get(url, args, content_type, **kwargs):
+        calls.append(args.copy())
+        rows = [{"id": str(i)} for i in range(args["size"])]
+        return {"total": 3, "results": rows}
+
+    monkeypatch.setattr(occurrences, "obis_GET", fake_get)
+    filters = {"areaid": 17, "exclude_tags": "example:tag", "measurementunit": "m"}
+    result = occurrences.search(taxonid=42, size=2, **filters).execute()
+
+    assert list(result["id"]) == ["0", "1"]
+    assert [args["size"] for args in calls] == [1, 2]
+    for args in calls:
+        assert all(args[key] == value for key, value in filters.items())
+
+
 @pytest.mark.vcr
 def test_occurrences_search():
     """
