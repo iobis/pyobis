@@ -21,6 +21,47 @@ def test_occurrences_search():
     assert "Mola mola" == query.to_pandas().scientificName[0]
 
 
+@pytest.mark.parametrize(
+    "size, pages",
+    [(10000, [(10000, 0)]), (10001, [(10000, 0), (1, 10000)])],
+)
+def test_occurrences_search_repeated_pages(monkeypatch, size, pages):
+    """A second execution must start with the original size and cursor."""
+    calls = []
+
+    def fetch(url, args, *pos, **kwargs):
+        size = args["size"]
+        after = args.get("after", 0)
+        calls.append((size, after))
+        return {
+            "total": 30000,
+            "results": [{"id": i} for i in range(after + 1, after + size + 1)],
+        }
+
+    monkeypatch.setattr(occurrences, "obis_GET", fetch)
+    query = occurrences.search(size=size)
+    for _ in range(2):
+        assert query.execute()["id"].tolist() == list(range(1, size + 1))
+        assert query.data["total"] == size
+    assert calls == [(1, 0)] + pages * 2
+
+
+@pytest.mark.parametrize("size", [10000, 10001])
+def test_occurrences_search_no_id(monkeypatch, size):
+    """Without an ID, return the first page even at the page boundary."""
+
+    def fetch(url, args, *pos, **kwargs):
+        return {
+            "total": 30000,
+            "results": [{"year": 2020}] * args["size"],
+        }
+
+    monkeypatch.setattr(occurrences, "obis_GET", fetch)
+    with pytest.warns(UserWarning, match="id"):
+        query = occurrences.search(size=size, fields="year")
+    assert len(query.execute()) == 10000
+
+
 @pytest.mark.vcr
 def test_occurrence_search_mof():
     """

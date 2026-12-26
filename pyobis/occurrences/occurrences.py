@@ -103,78 +103,33 @@ class OccResponse:
             self.data = out
 
         elif self.__isSearch:
-            # setting default parameters from arguments list
-            mof = self.__args["mof"]
-            size = self.__args["size"]
-
-            size = (
-                self.__total_records if not size else size
-            )  # if the user has set some size or else we fetch all the records
-
-            outdf = pd.DataFrame(
-                columns=pd.DataFrame(self.__out_head_record["results"]).columns,
-            )
-
-            for i in range(10000, size + 1, 10000):
-                # if there is no 'id' then there should be no pagination
-                if "id" not in outdf.columns:
-                    break
-                self.__args["size"] = 10000
-                logger.info(
-                    "{}[{}{}] {}/{}".format(
-                        "Fetching: ",
-                        "█" * int((i - 1) * 100 / size),
-                        "." * (100 - int((i + 1) * 100 / size)),
-                        i,
-                        size,
-                    ),
-                )
+            # The page size and cursor belong to this execution only.
+            args = self.__args.copy()
+            size = args["size"] or self.__total_records
+            pages = []
+            for start in range(0, size, 10000):
+                args["size"] = min(10000, size - start)
+                logger.info("Fetching: %s/%s", start + args["size"], size)
                 res = obis_GET(
                     self.__url,
-                    self.__args,
+                    args,
                     "application/json; charset=utf-8",
                     cache=self.__cache,
                     **kwargs,
                 )
-                outdf = pd.concat(
-                    [
-                        outdf if len(outdf) else None,
-                        pd.DataFrame(res["results"]).infer_objects(),
-                    ],
-                    ignore_index=True,
-                )
-                # make sure that we set the `after` parameter when fetching subsequent records
-                self.__args["after"] = outdf["id"].iloc[-1]
+                page = pd.DataFrame(res["results"]).infer_objects()
+                if page.empty:
+                    break
+                pages.append(page)
+                # Custom fields may omit the ID needed to fetch the next page.
+                if len(page) < args["size"] or "id" not in page:
+                    break
+                args["after"] = page["id"].iloc[-1]
 
-            self.__args["size"] = size % 10000
-            # we have already fetched records as a set of 5000 records each time,
-            # now we need to get remaining records from the total
-            logger.info(
-                "{}[{}{}] {}/{}".format(
-                    "Fetching: ",
-                    "\u2588" * 100,
-                    "." * 0,
-                    size,
-                    size,
-                ),
-            )
-            res = obis_GET(
-                self.__url,
-                self.__args,
-                "application/json; charset=utf-8",
-                cache=self.__cache,
-                **kwargs,
-            )
-            outdf = pd.concat(
-                [
-                    outdf if len(outdf) else None,
-                    pd.DataFrame(res["results"]).infer_objects(),
-                ],
-                ignore_index=True,
-            )
-            logger.info(f"Fetched {size} records.")
+            outdf = pd.concat(pages, ignore_index=True) if pages else pd.DataFrame()
+            logger.info("Fetched %s records.", len(outdf))
 
-            if mof and self.__total_records > 0:
+            if args["mof"] and not outdf.empty:
                 mofNormalized = pd.json_normalize(
                     json.loads(outdf.to_json(orient="records")),
                     "mof",
