@@ -2,8 +2,6 @@
 /checklist/ API endpoints as documented on https://api.obis.org/.
 """
 
-import sys
-
 import pandas as pd
 
 from ..obisutils import (
@@ -39,70 +37,47 @@ class ChecklistResponse:
         """
         Execute or fetch the data based on the query
         """
+        args = self.__args
+        out = obis_GET(
+            self.__url,
+            args,
+            "application/json; charset=utf-8",
+            cache=self.__cache,
+        )
         if self.__paginate:
-            out = obis_GET(
-                self.__url,
-                self.__args,
-                "application/json; charset=utf-8",
-                cache=self.__cache,
-            )
-            self.__args["skip"] += 10
-            self.__args["size"] = 5000
-            i = 10
-
-            # an error check is necessary, otherwise print statement throws "division by zero" error
-            try:
-                out["error"]
+            if "error" in out:
                 return out["error"]
-            except KeyError:
-                pass
 
-            # fetch first 10 records, and print number of estimated records
-            logger.info(f"Estimated records: {out['total']}")
-            logger.info(
-                "{}[{}{}] {}".format(
-                    "Fetching: ",
-                    "█" * int(len(out["results"]) * 100 / out["total"]),
-                    "." * (100 - int(len(out["results"]) * 100 / out["total"])),
-                    len(out["results"]),
-                ),
-            )
-            # now paginate until the response is null
-            while True:
-                res = obis_GET(
+            total = out["total"]
+            logger.info("Estimated records: %s", total)
+            page = out["results"]
+            while page:
+                fetched = len(out["results"])
+                progress = min(100, fetched * 100 // total) if total else 0
+                logger.info(
+                    "Fetching: [%s%s] %d",
+                    "█" * progress,
+                    "." * (100 - progress),
+                    fetched,
+                )
+
+                skip = args["skip"] + len(page)
+                # The total is an estimate. A full page may have more records
+                # after it even if the estimate has already been reached.
+                if len(page) < args["size"] and skip >= total:
+                    break
+                args = {**args, "skip": skip, "size": 5000}
+                response = obis_GET(
                     self.__url,
-                    self.__args,
+                    args,
                     "application/json; charset=utf-8",
                     cache=self.__cache,
                 )
-                # when we find that no records are there, we break out of loop
-                if len(res["results"]) == 0:
-                    break
-                out["results"] += res["results"]
-                # print the progress bar
-                logger.info(
-                    "{}[{}{}] {}".format(
-                        "Fetching: ",
-                        "█" * int(len(out["results"]) * 100 / out["total"]),
-                        "." * (100 - int(len(out["results"]) * 100 / out["total"])),
-                        len(out["results"]),
-                    ),
-                    end="\r",
-                    file=sys.stdout,
-                    flush=True,
-                )
-                self.__args["skip"] = len(out["results"])
-                # continue to fetch next 5000 records
-                i += 5000
-            # print actual number of fetched records
-            logger.info(f"\nFetched {len(out['results'])} records.")
-        else:
-            out = obis_GET(
-                self.__url,
-                self.__args,
-                "application/json; charset=utf-8",
-                cache=self.__cache,
-            )
+                if "error" in response:
+                    return response["error"]
+                page = response["results"]
+                out["results"].extend(page)
+            logger.info("Fetched %d records.", len(out["results"]))
         self.data = out
 
     def to_pandas(self):
