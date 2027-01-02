@@ -1,9 +1,35 @@
 """Tests for occurrences module methods"""
 
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 import requests
 
 from pyobis import occurrences
+
+
+@pytest.mark.parametrize(
+    ("keyword", "replacement"),
+    [("limit", "size"), ("start", "offset")],
+)
+def test_search_rejects_invalid_paging_keywords(keyword, replacement):
+    """Reject unsupported paging keywords before requesting a record count."""
+    with patch.object(occurrences, "obis_GET", return_value={"total": 41000}) as get:
+        with pytest.raises(TypeError, match=rf"'{keyword}'.*'{replacement}'"):
+            occurrences.search(**{keyword: 10})
+        get.assert_not_called()
+
+
+def test_search_keeps_paging_and_extra_filters():
+    """Forward valid paging parameters and additional OBIS filters."""
+    with patch.object(occurrences, "obis_GET", return_value={"total": 100}):
+        query = occurrences.search(size=10, offset=5, areaid=42)
+
+    params = parse_qs(urlsplit(query.api_url).query)
+    assert params["size"] == ["10"]
+    assert params["offset"] == ["5"]
+    assert params["areaid"] == ["42"]
 
 
 @pytest.mark.vcr

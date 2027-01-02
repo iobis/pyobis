@@ -300,6 +300,7 @@ def search(
     :param hasextensions: [String] Extensions that need to be present
         (e.g. MeasurementOrFact, DNADerivedData).
     :param cache: [bool, optional] Whether to use caching. Defaults to True.
+    :raises TypeError: If given ``limit`` or ``start`` instead of ``size`` or ``offset``.
     :return: OccResponse which can be turned into a pandas dataframe of taxon occurrences using .execute().
 
     Usage::
@@ -310,10 +311,10 @@ def search(
         # Many names
         df = occurrences.search(scientificname = ['Mola', 'Abra', 'Lanice', 'Pectinaria']).execute()
 
-        # Use paging parameters (limit and start) to page.
+        # Use size and offset to page through results.
         # Note the different results for the two queries below.
-        df = occ.search(scientificname = 'Mola mola', offset=0, size=10)
-        df = occ.search(scientificname = 'Mola mola', offset=10, size=10)
+        df = occurrences.search(scientificname='Mola mola', offset=0, size=10).execute()
+        df = occurrences.search(scientificname='Mola mola', offset=10, size=10).execute()
 
         # Search on a bounding box
         ## in well known text format
@@ -341,6 +342,13 @@ def search(
             scientificname="Abra", mof=True, hasextensions="MeasurementOrFact", size=100
             ).execute()
     """  # noqa: E501
+    for keyword, replacement in (("limit", "size"), ("start", "offset")):
+        if keyword in kwargs:
+            raise TypeError(
+                f"search() got an unexpected keyword argument '{keyword}'. "
+                f"Use '{replacement}' instead.",
+            )
+
     url = obis_baseurl + "occurrence"
     scientificname = handle_arrstr(scientificname)
     taxonid = handle_arrint(taxonid)
